@@ -1,6 +1,7 @@
 workflow:
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH =~ /^prod\//'
     - if: '$CI_PIPELINE_SOURCE == "web"'
     # Tags must be allowed explicitly: without this rule a `git push origin vX.Y.Z` creates no pipeline at
     # all, so the release job below would never run. Only semantic-version tags are accepted.
@@ -228,3 +229,33 @@ release:
     paths:
       - release/
 
+
+# Production image for the Selectel server. Unlike `release` above, this job pushes
+# to the GitLab Container Registry, because the 10 GB VPS has no room for a Docker
+# build cache and pulls the image instead of building it.
+container:release:
+  stage: release
+  # Same runner assumption as the `release` job above: a Docker daemon is reachable
+  # from the job (self-hosted runner). No dind service, so shared runners without
+  # privileged mode do not silently fail the push.
+  image: docker:27-cli
+  variables:
+    IMAGE_REPOSITORY: "$CI_REGISTRY_IMAGE"
+  interruptible: false
+  script:
+    - docker info > /dev/null 2>&1 || { echo "container:release needs a Docker daemon on the runner" >&2; exit 1; }
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - >-
+      docker build --target run
+      --build-arg BUILD_COMMIT="$CI_COMMIT_SHA"
+      --label org.opencontainers.image.revision="$CI_COMMIT_SHA"
+      --label org.opencontainers.image.source="$CI_PROJECT_URL"
+      --tag "$IMAGE_REPOSITORY:$CI_COMMIT_SHORT_SHA"
+      --tag "$IMAGE_REPOSITORY:latest"
+      .
+    - docker push "$IMAGE_REPOSITORY:$CI_COMMIT_SHORT_SHA"
+    - docker push "$IMAGE_REPOSITORY:latest"
+  rules:
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_BRANCH =~ /^prod\//'

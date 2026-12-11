@@ -18,9 +18,12 @@ COPY . .
 # §8.1: a static binary, no cgo, so the run stage needs nothing but the CA store.
 ENV CGO_ENABLED=0 GOOS=linux
 ARG BUILD_COMMIT=dev
-RUN go build -trimpath -ldflags="-s -w -X main.buildCommit=${BUILD_COMMIT}" -o /bot .
+RUN go build -trimpath -buildvcs=false -ldflags="-s -w -X main.buildCommit=${BUILD_COMMIT}" -o /bot .
 
 FROM alpine:3.21@sha256:87a4361f6c819618a6bafa2ed5228714cb0bb22195d2b49c95eb26799990128a AS run
+LABEL org.opencontainers.image.title="tg-llm-proxy-bot" \
+      org.opencontainers.image.description="Telegram LLM bot (Go, SQLite, Mini App)" \
+      org.opencontainers.image.source="https://gitlab.com/webyart/tg-llm-proxy"
 # tzdata: created_at is stored in UTC (§5) and the logs of §12 name the timezone of the container.
 RUN apk add --no-cache ca-certificates tzdata
 COPY --from=builder /bot /bot

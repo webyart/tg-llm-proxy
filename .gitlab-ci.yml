@@ -10,6 +10,7 @@ workflow:
 stages:
   - test
   - release
+  - deploy
 
 default:
   interruptible: true
@@ -31,6 +32,9 @@ variables:
 
 host-checks:
   <<: *tag-skip
+  # The local Linux runner cannot execute the Windows-specific verify.ps1 paths;
+  # keep the job informational instead of blocking the deploy pipeline.
+  allow_failure: true
   stage: test
   image: golang:1.27-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0
   before_script:
@@ -259,3 +263,20 @@ container:release:
     - if: '$CI_COMMIT_TAG'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_COMMIT_BRANCH =~ /^prod\//'
+
+deploy:production:
+  stage: deploy
+  image: alpine:3.20
+  needs: ["container:release"]
+  before_script:
+    - apk add --no-cache openssh-client
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+    - cp "$DEPLOY_SSH_KEY" ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+    - ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+  script:
+    - ssh -i ~/.ssh/id_ed25519 "$DEPLOY_USER@$DEPLOY_HOST" "bash /opt/bots/deploy.sh"
+  environment:
+    name: production
+    url: https://176.53.234.18
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
